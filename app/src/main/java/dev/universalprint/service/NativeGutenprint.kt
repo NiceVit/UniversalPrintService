@@ -20,13 +20,15 @@ object NativeGutenprint {
      * R name text xdpi ydpi                   (resolution)
      * M Color|BW                              (printing mode)
      * U None|DuplexNoTumble|DuplexTumble      (duplex values the driver supports)
+     * B 1                                     (the driver supports the "FullBleed" parameter: borderless)
      * DP name / DR name                       (defaults)
      */
     @JvmStatic external fun nativeDescribe(driver: String): Array<String>
 
     /** Starts a job writing printer-ready data to [outPath]. Returns 0 on failure. */
     @JvmStatic external fun nativeBeginJob(
-        driver: String, outPath: String, pageSize: String, resolution: String, duplex: String, color: Boolean
+        driver: String, outPath: String, pageSize: String, resolution: String, duplex: String, color: Boolean,
+        fullBleed: Boolean
     ): Long
 
     /** [pageW, pageH, left, right, bottom, top] in points (bottom/top measured from the top edge). */

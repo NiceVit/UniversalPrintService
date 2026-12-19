@@ -26,6 +26,7 @@ data class Caps(
     val defaultResIdx: Int,
     val duplexLong: Boolean = false,   // "DuplexNoTumble"
     val duplexShort: Boolean = false,  // "DuplexTumble"
+    val fullBleed: Boolean = false,    // borderless through the "FullBleed" parameter
 )
 
 /** Initialisation of the native library and access to the driver catalogue. */
@@ -124,6 +125,7 @@ object Gutenprint {
         var anyMode = false
         var duplexLong = false
         var duplexShort = false
+        var fullBleed = false
         var defPaper: String? = null
         var defRes: String? = null
         for (line in NativeGutenprint.nativeDescribe(driver)) {
@@ -142,6 +144,7 @@ object Gutenprint {
                         if (p[1].equals("DuplexNoTumble", true)) duplexLong = true
                         if (p[1].equals("DuplexTumble", true)) duplexShort = true
                     }
+                    "B" -> fullBleed = true
                     "DP" -> defPaper = p[1]
                     "DR" -> defRes = p[1]
                 }
@@ -173,6 +176,6 @@ object Gutenprint {
         if (dp < 0) dp = 0
         var dr = goodRes.indexOfFirst { it.name == defRes }
         if (dr < 0) dr = goodRes.indices.minByOrNull { abs(goodRes[it].x - 360) } ?: 0
-        return Caps(goodPapers, goodRes, color, mono, dp, dr, duplexLong, duplexShort)
+        return Caps(goodPapers, goodRes, color, mono, dp, dr, duplexLong, duplexShort, fullBleed)
     }
 }

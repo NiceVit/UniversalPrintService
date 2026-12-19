@@ -153,7 +153,7 @@ class DriverApiService : Service() {
                 if (caps.duplexShort) v += "DuplexTumble" to "Short edge"
                 out += entry("Duplex", "Two-sided", "string", "None", v)
             }
-            if (caps.papers.any { it.borderless })
+            if (caps.fullBleed || caps.papers.any { it.borderless })
                 out += entry("FullBleed", "Borderless", "bool", "false", listOf("true" to "Yes", "false" to "No"))
             return out.toTypedArray()
         }
@@ -162,7 +162,7 @@ class DriverApiService : Service() {
             if (driver == null) return null
             return try {
                 val caps = Gutenprint.caps(this@DriverApiService, driver)
-                val p = choosePaper(caps, options?.getString("PageSize"), options?.getString("FullBleed") == "true")
+                val p = choosePaper(caps, options?.getString("PageSize"), options?.getString("FullBleed") == "true" && !caps.fullBleed)
                 doubleArrayOf(p.wPt.toDouble(), p.hPt.toDouble(), p.left.toDouble(), p.right.toDouble(),
                     p.bottom.toDouble(), p.top.toDouble())
             } catch (e: Throwable) { null }
@@ -257,7 +257,9 @@ class DriverApiService : Service() {
                 if (caps.papers.isEmpty() || caps.resolutions.isEmpty()) throw IOException("Driver reports no paper sizes or resolutions")
                 val o = r.options ?: Bundle()
                 val full = o.getString("FullBleed") == "true"
-                val paper = choosePaper(caps, o.getString("PageSize"), full)
+                // borderless is the "FullBleed" parameter when the driver has it, otherwise a borderless page size
+                val viaParam = full && caps.fullBleed
+                val paper = choosePaper(caps, o.getString("PageSize"), full && !viaParam)
                 val res = caps.resolutions.firstOrNull { it.name == o.getString("Resolution") } ?: caps.resolutions[caps.defaultResIdx]
                 val color = o.getString("PrintingMode") != "BW" && caps.color
                 val duplex = when (o.getString("Duplex")) {
@@ -265,7 +267,7 @@ class DriverApiService : Service() {
                     "DuplexTumble" -> if (caps.duplexShort) "DuplexTumble" else ""
                     else -> ""
                 }
-                handle = NativeGutenprint.nativeBeginJob(r.driver, spool.absolutePath, paper.name, res.name, duplex, color)
+                handle = NativeGutenprint.nativeBeginJob(r.driver, spool.absolutePath, paper.name, res.name, duplex, color, viaParam)
                 if (handle == 0L) throw IOException("Gutenprint could not start the job" + gutenprintLog())
                 val pi = NativeGutenprint.nativePageInfo(handle)
                 val pageW = pi[0]; val pageH = pi[1]

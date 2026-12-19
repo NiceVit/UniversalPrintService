@@ -248,6 +248,14 @@ Java_dev_universalprint_service_NativeGutenprint_nativeDescribe(JNIEnv* env, jcl
         describe_strings(v, "Duplex", items, deflt);
         for (auto& it : items) lines.push_back("U\t" + it.first);
 
+        // Borderless printing in Gutenprint is the boolean parameter "FullBleed" (not a separate page size).
+        {
+            stp_parameter_t d;
+            stp_describe_parameter(v, "FullBleed", &d);
+            if (d.p_type == STP_PARAMETER_TYPE_BOOLEAN && d.is_active) lines.push_back("B\t1");
+            stp_parameter_description_destroy(&d);
+        }
+
         stp_vars_destroy(v);
     }
     return to_java(env, lines);
@@ -256,7 +264,7 @@ Java_dev_universalprint_service_NativeGutenprint_nativeDescribe(JNIEnv* env, jcl
 JNIEXPORT jlong JNICALL
 Java_dev_universalprint_service_NativeGutenprint_nativeBeginJob(JNIEnv* env, jclass, jstring jdriver, jstring jout,
                                                                 jstring jpage, jstring jres, jstring jduplex,
-                                                                jboolean color) {
+                                                                jboolean color, jboolean fullBleed) {
     std::lock_guard<std::mutex> g(g_lock);
     JStr drv(env, jdriver), out(env, jout), page(env, jpage), res(env, jres), duplex(env, jduplex);
     stp_vars_t* v = make_vars(drv.get());
@@ -276,6 +284,7 @@ Java_dev_universalprint_service_NativeGutenprint_nativeBeginJob(JNIEnv* env, jcl
     stp_set_string_parameter(v, "InputImageType", "RGB");
     if (duplex.get()[0] != '\0') stp_set_string_parameter(v, "Duplex", duplex.get());  // DuplexNoTumble / DuplexTumble
     stp_set_string_parameter(v, "JobMode", "Job");
+    if (fullBleed) stp_set_boolean_parameter(v, "FullBleed", 1);  // changes the imageable area to the whole sheet
     stp_set_outfunc(v, out_cb);
     stp_set_outdata(v, f);
     stp_set_errfunc(v, err_cb);
