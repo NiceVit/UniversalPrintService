@@ -1,6 +1,12 @@
 package dev.universalprint.service
 
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.app.Service
+import android.content.pm.ServiceInfo
+import android.os.Build
+import android.os.PowerManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -40,6 +46,76 @@ class DriverApiService : Service() {
     private val executor = Executors.newSingleThreadExecutor()
 
     override fun onBind(intent: Intent?): IBinder = binder
+
+    // ---- keep the process running while a job is in flight (the host app may be minimised) ----
+    private val lock = Any()
+    private var active = 0
+    private var wake: PowerManager.WakeLock? = null
+
+    private fun jobBegin() {
+        synchronized(lock) {
+            active++
+            if (active == 1) {
+                try {
+                    val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+                    wake = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "universalprint:job").apply {
+                        setReferenceCounted(false)
+                        acquire(30 * 60 * 1000L)
+                    }
+                } catch (e: Exception) { }
+                try {
+                    val i = Intent(this, DriverApiService::class.java)
+                    if (Build.VERSION.SDK_INT >= 26) startForegroundService(i) else startService(i)
+                } catch (e: Exception) {
+                    // the system may refuse to start a foreground service from the background: the job still runs
+                }
+            }
+        }
+    }
+
+    private fun jobEnd() {
+        synchronized(lock) {
+            if (active > 0) active--
+            if (active == 0) {
+                try { if (wake?.isHeld == true) wake?.release() } catch (e: Exception) { }
+                wake = null
+                try { stopForeground(true) } catch (e: Exception) { }
+                stopSelf()
+            }
+        }
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        var ok = false
+        synchronized(lock) {
+            if (active > 0) {
+                try {
+                    val n = notification()
+                    if (Build.VERSION.SDK_INT >= 29)
+                        startForeground(NOTIFICATION_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
+                    else startForeground(NOTIFICATION_ID, n)
+                    ok = true
+                } catch (e: Exception) { }
+            }
+        }
+        // a service started as foreground must either call startForeground or stop at once
+        if (!ok) stopSelf()
+        return START_NOT_STICKY
+    }
+
+    private fun notification(): Notification {
+        val b = if (Build.VERSION.SDK_INT >= 26) {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            nm.createNotificationChannel(NotificationChannel(CHANNEL, getString(R.string.service_label), NotificationManager.IMPORTANCE_LOW))
+            Notification.Builder(this, CHANNEL)
+        } else {
+            @Suppress("DEPRECATION") Notification.Builder(this)
+        }
+        return b.setSmallIcon(R.drawable.ic_print)
+            .setContentTitle(getString(R.string.service_label))
+            .setOngoing(true)
+            .build()
+    }
 
     override fun onDestroy() {
         executor.shutdownNow()
@@ -100,9 +176,13 @@ class DriverApiService : Service() {
                 return false
             }
             cancelled.remove(request.jobId)
+            jobBegin()
             try {
-                executor.execute { Job(this@DriverApiService, request, cb, cancelled).run() }
+                executor.execute {
+                    try { Job(this@DriverApiService, request, cb, cancelled).run() } finally { jobEnd() }
+                }
             } catch (e: Exception) {
+                jobEnd()
                 try { request.input.close() } catch (x: IOException) { }
                 try { request.output.close() } catch (x: IOException) { }
                 return false
@@ -116,6 +196,8 @@ class DriverApiService : Service() {
     }
 
     companion object {
+        private const val NOTIFICATION_ID = 7
+        private const val CHANNEL = "print"
         private const val US = "\u001F"
         private const val RS = "\u001E"
         private const val MAX_PIXELS = 14_000_000L
@@ -184,7 +266,7 @@ class DriverApiService : Service() {
                     else -> ""
                 }
                 handle = NativeGutenprint.nativeBeginJob(r.driver, spool.absolutePath, paper.name, res.name, duplex, color)
-                if (handle == 0L) throw IOException("Gutenprint could not start the job")
+                if (handle == 0L) throw IOException("Gutenprint could not start the job" + gutenprintLog())
                 val pi = NativeGutenprint.nativePageInfo(handle)
                 val pageW = pi[0]; val pageH = pi[1]
 
