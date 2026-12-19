@@ -13,7 +13,6 @@ import android.print.PrinterCapabilitiesInfo
 import android.print.PrinterId
 import android.print.PrinterInfo
 import android.printservice.PrinterDiscoverySession
-import dev.universalprint.service.ui.AddPrinterActivity
 import java.net.Inet4Address
 import java.util.LinkedList
 import java.util.concurrent.ConcurrentHashMap
@@ -222,19 +221,6 @@ class DiscoverySession(private val service: GutenprintPrintService) : PrinterDis
                 else -> "${ep.host}:${ep.port}"
             },
         )
-        if (!usable) {
-            val i = Intent(service, AddPrinterActivity::class.java)
-                .putExtra(AddPrinterActivity.EXTRA_HOST, ep.host)
-                .putExtra(AddPrinterActivity.EXTRA_PORT, ep.port)
-                .putExtra(AddPrinterActivity.EXTRA_NAME, name)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            b.setInfoIntent(
-                PendingIntent.getActivity(
-                    service, ep.localId.hashCode(), i,
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-                ),
-            )
-        }
         if (caps != null) buildCapabilities(id, caps)?.let { b.setCapabilities(it) }
         return b.build()
     }

@@ -1,26 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Universal Print</string>
-    <string name="service_label">Universal Print (Gutenprint)</string>
-    <string name="main_help">1. Open print settings and enable “Universal Print (Gutenprint)”.\n\n2. Printers on your Wi-Fi are found automatically. If yours is not listed, add it by IP address and choose its model.\n\n3. Print from any app: menu → Print.</string>
-    <string name="open_print_settings">Open print settings</string>
-    <string name="add_printer">Add printer</string>
-    <string name="add_printer_title">Add printer</string>
-    <string name="field_name">Name (optional)</string>
-    <string name="field_host">IP address or host name</string>
-    <string name="field_port">Port (raw / JetDirect)</string>
-    <string name="field_model">Model for Gutenprint fallback (optional for IPP printers)</string>
-    <string name="save">Save</string>
-    <string name="test_connection">Test connection</string>
-    <string name="remove">Remove</string>
-    <string name="saved_printers">Saved printers</string>
-    <string name="loading_models">Loading model list…</string>
+    <string name="app_name">Print Driver</string>
+    <string name="service_label">Print Driver</string>
     <string name="err_no_driver">Printer model is not selected. Open the printer settings and choose a model.</string>
-    <string name="err_bad_model">Choose a model from the list.</string>
-    <string name="err_bad_host">Enter a valid address.</string>
-    <string name="err_bad_port">Enter a port from 1 to 65535.</string>
-    <string name="saved_ok">Saved</string>
-    <string name="reachable_yes">Printer is reachable</string>
-    <string name="reachable_no">Cannot connect to the printer</string>
     <string name="desc_select_model">Tap to choose the printer model</string>
 </resources>

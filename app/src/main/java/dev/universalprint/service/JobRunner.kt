@@ -86,7 +86,7 @@ class JobRunner(private val context: Context, private val job: PrintJob) {
                 attrs.duplexMode == PrintAttributes.DUPLEX_MODE_SHORT_EDGE && caps.duplexShort -> "DuplexTumble"
                 else -> ""
             }
-            handle = NativeGutenprint.nativeBeginJob(driver, spoolFile.absolutePath, paper.name, res.name, duplex, color, false)
+            handle = NativeGutenprint.nativeBeginJob(driver, spoolFile.absolutePath, paper.name, res.name, duplex, color, false, emptyArray())
             if (handle == 0L) throw IOException("Gutenprint could not start the job")
             val pi = NativeGutenprint.nativePageInfo(handle)
             val pageW = pi[0]

@@ -77,6 +77,24 @@ jobjectArray to_java(JNIEnv* env, const std::vector<std::string>& v) {
     return arr;
 }
 
+std::vector<std::string> from_java(JNIEnv* env, jobjectArray arr) {
+    std::vector<std::string> v;
+    if (!arr) return v;
+    const jsize n = env->GetArrayLength(arr);
+    for (jsize i = 0; i < n; ++i) {
+        auto js = static_cast<jstring>(env->GetObjectArrayElement(arr, i));
+        if (js) {
+            const char* c = env->GetStringUTFChars(js, nullptr);
+            v.emplace_back(c ? c : "");
+            if (c) env->ReleaseStringUTFChars(js, c);
+            env->DeleteLocalRef(js);
+        } else {
+            v.emplace_back();
+        }
+    }
+    return v;
+}
+
 stp_vars_t* make_vars(const char* driver) {
     const stp_printer_t* printer = stp_get_printer_by_driver(driver);
     if (!printer) return nullptr;
@@ -100,6 +118,39 @@ void describe_strings(const stp_vars_t* v, const char* name,
         if (desc.deflt.str) deflt = ascii(desc.deflt.str);
     }
     stp_parameter_description_destroy(&desc);
+}
+
+// True if the string parameter [name] currently offers [value] for these vars (the list depends on what is already set,
+// e.g. Resolution depends on MediaType).
+bool has_string_value(const stp_vars_t* v, const char* name, const char* value) {
+    bool found = false;
+    stp_parameter_t desc;
+    stp_describe_parameter(v, name, &desc);
+    if (desc.p_type == STP_PARAMETER_TYPE_STRING_LIST && desc.bounds.str) {
+        const size_t n = stp_string_list_count(desc.bounds.str);
+        for (size_t i = 0; i < n && !found; ++i) {
+            const stp_param_string_t* p = stp_string_list_param(desc.bounds.str, i);
+            if (p && p->name && std::strcmp(p->name, value) == 0) found = true;
+        }
+    }
+    stp_parameter_description_destroy(&desc);
+    return found;
+}
+
+// Applies one generic option (MediaType, InkType, InputSlot, Quality ...) if the driver really has it and accepts the value.
+void apply_option(stp_vars_t* v, const std::string& name, const std::string& value) {
+    stp_parameter_t desc;
+    stp_describe_parameter(v, name.c_str(), &desc);
+    const stp_parameter_type_t t = desc.p_type;
+    stp_parameter_description_destroy(&desc);
+    if (t == STP_PARAMETER_TYPE_STRING_LIST) {
+        if (has_string_value(v, name.c_str(), value.c_str())) stp_set_string_parameter(v, name.c_str(), value.c_str());
+        else LOGW("option %s: value '%s' is not offered by this driver, ignored", name.c_str(), value.c_str());
+    } else if (t == STP_PARAMETER_TYPE_BOOLEAN) {
+        stp_set_boolean_parameter(v, name.c_str(), (value == "true" || value == "1") ? 1 : 0);
+    } else {
+        LOGW("option %s is not supported by this driver, ignored", name.c_str());
+    }
 }
 
 // ---- stp_image_t implementation backed by an Android bitmap ----
@@ -248,6 +299,15 @@ Java_dev_universalprint_service_NativeGutenprint_nativeDescribe(JNIEnv* env, jcl
         describe_strings(v, "Duplex", items, deflt);
         for (auto& it : items) lines.push_back("U\t" + it.first);
 
+        // Other string options the host may pass in PrintRequest.options: "O\tname\tvalue\ttext", default "OD\tname\tvalue".
+        for (const char* opt : {"MediaType", "InkType", "InputSlot", "Quality"}) {
+            items.clear();
+            deflt.clear();
+            describe_strings(v, opt, items, deflt);
+            for (auto& it : items) lines.push_back(std::string("O\t") + opt + "\t" + it.first + "\t" + it.second);
+            if (!deflt.empty()) lines.push_back(std::string("OD\t") + opt + "\t" + deflt);
+        }
+
         // Borderless printing in Gutenprint is the boolean parameter "FullBleed" (not a separate page size).
         {
             stp_parameter_t d;
@@ -264,7 +324,8 @@ Java_dev_universalprint_service_NativeGutenprint_nativeDescribe(JNIEnv* env, jcl
 JNIEXPORT jlong JNICALL
 Java_dev_universalprint_service_NativeGutenprint_nativeBeginJob(JNIEnv* env, jclass, jstring jdriver, jstring jout,
                                                                 jstring jpage, jstring jres, jstring jduplex,
-                                                                jboolean color, jboolean fullBleed) {
+                                                                jboolean color, jboolean fullBleed,
+                                                                jobjectArray jextras) {
     std::lock_guard<std::mutex> g(g_lock);
     JStr drv(env, jdriver), out(env, jout), page(env, jpage), res(env, jres), duplex(env, jduplex);
     stp_vars_t* v = make_vars(drv.get());
@@ -279,7 +340,13 @@ Java_dev_universalprint_service_NativeGutenprint_nativeBeginJob(JNIEnv* env, jcl
         return 0;
     }
     stp_set_string_parameter(v, "PageSize", page.get());
-    stp_set_string_parameter(v, "Resolution", res.get());
+    // MediaType and the other options go first: the list of valid resolutions depends on them.
+    const std::vector<std::string> extras = from_java(env, jextras);
+    for (size_t i = 0; i + 1 < extras.size(); i += 2) apply_option(v, extras[i], extras[i + 1]);
+    if (res.get()[0] != '\0') {
+        if (has_string_value(v, "Resolution", res.get())) stp_set_string_parameter(v, "Resolution", res.get());
+        else LOGW("resolution %s is not valid for the chosen media, driver default is used", res.get());
+    }
     stp_set_string_parameter(v, "PrintingMode", color ? "Color" : "BW");
     stp_set_string_parameter(v, "InputImageType", "RGB");
     if (duplex.get()[0] != '\0') stp_set_string_parameter(v, "Duplex", duplex.get());  // DuplexNoTumble / DuplexTumble

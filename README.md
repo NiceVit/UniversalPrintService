@@ -1,6 +1,6 @@
-# Universal Print Service (Gutenprint)
+# Print Driver (Universal Print Service, Gutenprint)
 
-Универсальный Android `PrintService` на базе Gutenprint. Служба видна всем приложениям через системный диалог печати.
+Универсальный Android `PrintService` на базе Gutenprint. Приложение фоновое: без экранов и без иконки в лаунчере (имя «Print Driver»); NicePrint обращается к нему через AIDL (`dev.universalprint.service.BIND`, API версии 4: `PrintRequest.options` — PageSize, Resolution, Quality, MediaType, InkType, InputSlot, FullBleed, Duplex, PrintingMode; `inputDpi` — разрешение растра). Служба видна всем приложениям через системный диалог печати.
 Принтеры ищутся по mDNS (Wi-Fi), по USB (OTG-кабель) или добавляются вручную по IP; по сети данные уходят на raw-порт (по умолчанию 9100).
 
 ## Как это работает
@@ -31,7 +31,7 @@ Push в `main` или тег `vX.Y.Z` запускает `.github/workflows/buil
 Локально: `bash scripts/build-gutenprint.sh` (нужен NDK 27), затем `gradle :app:assembleDebug` (Gradle 8.11.1, JDK 17).
 
 ## Использование
-Установите APK → «Настройки → Печать» → включите «Универсальная печать (Gutenprint)» → печать из любого приложения.
+Установите APK → «Настройки → Печать» → включите «Print Driver» → печать из любого приложения.
 Если модель не определилась автоматически, откройте приложение → «Добавить принтер» → IP и модель.
 
 ## Если что-то не так

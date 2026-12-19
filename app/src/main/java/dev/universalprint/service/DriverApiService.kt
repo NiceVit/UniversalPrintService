@@ -123,7 +123,7 @@ class DriverApiService : Service() {
     }
 
     private val binder = object : IGutenprintPlugin.Stub() {
-        override fun getApiVersion(): Int = 3
+        override fun getApiVersion(): Int = 4
 
         override fun getGutenprintVersion(): String = "universalprint"
 
@@ -155,6 +155,12 @@ class DriverApiService : Service() {
             }
             if (caps.fullBleed || caps.papers.any { it.borderless })
                 out += entry("FullBleed", "Borderless", "bool", "false", listOf("true" to "Yes", "false" to "No"))
+            val titles = mapOf("MediaType" to "Media type", "InkType" to "Ink", "InputSlot" to "Paper source", "Quality" to "Quality")
+            for ((name, title) in titles) {
+                val o = caps.options[name] ?: continue
+                if (o.values.isEmpty()) continue
+                out += entry(name, title, "string", o.default ?: o.values[0].first, o.values)
+            }
             return out.toTypedArray()
         }
 
@@ -162,7 +168,11 @@ class DriverApiService : Service() {
             if (driver == null) return null
             return try {
                 val caps = Gutenprint.caps(this@DriverApiService, driver)
-                val p = choosePaper(caps, options?.getString("PageSize"), options?.getString("FullBleed") == "true" && !caps.fullBleed)
+                val full = options?.getString("FullBleed") == "true"
+                val p = choosePaper(caps, options?.getString("PageSize"), full && !caps.fullBleed)
+                // borderless through the "FullBleed" parameter: Gutenprint makes the whole sheet printable
+                if (full && caps.fullBleed)
+                    return doubleArrayOf(p.wPt.toDouble(), p.hPt.toDouble(), 0.0, p.wPt.toDouble(), p.hPt.toDouble(), 0.0)
                 doubleArrayOf(p.wPt.toDouble(), p.hPt.toDouble(), p.left.toDouble(), p.right.toDouble(),
                     p.bottom.toDouble(), p.top.toDouble())
             } catch (e: Throwable) { null }
@@ -260,19 +270,37 @@ class DriverApiService : Service() {
                 // borderless is the "FullBleed" parameter when the driver has it, otherwise a borderless page size
                 val viaParam = full && caps.fullBleed
                 val paper = choosePaper(caps, o.getString("PageSize"), full && !viaParam)
-                val res = caps.resolutions.firstOrNull { it.name == o.getString("Resolution") } ?: caps.resolutions[caps.defaultResIdx]
+                val wantedRes = caps.resolutions.firstOrNull { it.name == o.getString("Resolution") }
+                val qualityText = o.getString("Quality")
+                // "Resolution" wins; otherwise "Quality" picks a resolution (draft = lowest, high/photo = highest)
+                val res = wantedRes ?: when (qualityLevel(qualityText)) {
+                    0 -> caps.resolutions.first()
+                    2, 3 -> caps.resolutions.last()
+                    else -> caps.resolutions[caps.defaultResIdx]
+                }
+                // further Gutenprint options straight from the request; the driver itself ignores values it does not offer
+                val extras = ArrayList<String>()
+                for (name in listOf("MediaType", "InkType", "InputSlot")) {
+                    val v = o.getString(name)
+                    if (!v.isNullOrBlank()) { extras += name; extras += matchValue(caps.options[name], v) ?: v }
+                }
+                if (!qualityText.isNullOrBlank()) {
+                    val opt = caps.options["Quality"]
+                    if (opt != null) matchValue(opt, qualityText, true)?.let { extras += "Quality"; extras += it }
+                }
                 val color = o.getString("PrintingMode") != "BW" && caps.color
                 val duplex = when (o.getString("Duplex")) {
                     "DuplexNoTumble" -> if (caps.duplexLong) "DuplexNoTumble" else ""
                     "DuplexTumble" -> if (caps.duplexShort) "DuplexTumble" else ""
                     else -> ""
                 }
-                handle = NativeGutenprint.nativeBeginJob(r.driver, spool.absolutePath, paper.name, res.name, duplex, color, viaParam)
+                handle = NativeGutenprint.nativeBeginJob(r.driver, spool.absolutePath, paper.name, res.name, duplex, color, viaParam, extras.toTypedArray())
                 if (handle == 0L) throw IOException("Gutenprint could not start the job" + gutenprintLog())
                 val pi = NativeGutenprint.nativePageInfo(handle)
                 val pageW = pi[0]; val pageH = pi[1]
 
-                var dpi = min(res.x, res.y).coerceIn(150, 300).toDouble()
+                // the render resolution is the one the host asked for in PrintRequest.inputDpi
+                var dpi = r.inputDpi.coerceIn(72, 1200).toDouble()
                 while ((pageW * dpi / 72).roundToInt().toLong() * (pageH * dpi / 72).roundToInt() > MAX_PIXELS) dpi *= 0.85
                 val tw = (pageW * dpi / 72).roundToInt()
                 val th = (pageH * dpi / 72).roundToInt()
@@ -409,6 +437,30 @@ class DriverApiService : Service() {
                 c.scale(sw / src.width, sh / src.height)
                 c.drawBitmap(src, -src.width / 2f, -src.height / 2f, Paint(Paint.FILTER_BITMAP_FLAG))
             } finally { src.recycle() }
+        }
+
+        /** 0 draft, 1 standard, 2 high, 3 photo; -1 unknown. */
+        private fun qualityLevel(q: String?): Int {
+            val t = q?.trim()?.lowercase() ?: return -1
+            t.toIntOrNull()?.let { return it.coerceIn(0, 3) }
+            return when {
+                t.contains("draft") || t.contains("fast") || t.contains("econ") || t.contains("low") -> 0
+                t.contains("photo") || t.contains("best") || t.contains("ultra") || t.contains("max") -> 3
+                t.contains("high") || t.contains("fine") || t.contains("better") -> 2
+                t.contains("standard") || t.contains("normal") || t.contains("medium") || t.contains("default") || t.contains("auto") -> 1
+                else -> -1
+            }
+        }
+
+        /** The driver's own name for a wanted value: exact (ignoring case) or, for Quality, the nearest by meaning. */
+        private fun matchValue(opt: Opt?, wanted: String, byMeaning: Boolean = false): String? {
+            if (opt == null) return null
+            opt.values.firstOrNull { it.first.equals(wanted, true) || it.second.equals(wanted, true) }?.let { return it.first }
+            if (!byMeaning) return null
+            val level = qualityLevel(wanted)
+            if (level < 0) return null
+            return opt.values.firstOrNull { qualityLevel(it.first) == level }?.first
+                ?: opt.values.firstOrNull { qualityLevel(it.second) == level }?.first
         }
 
         private fun pageIndexes(range: String?, count: Int): List<Int> {

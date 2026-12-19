@@ -1,26 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Универсальная печать</string>
-    <string name="service_label">Универсальная печать (Gutenprint)</string>
-    <string name="main_help">1. Откройте настройки печати и включите «Универсальная печать (Gutenprint)».\n\n2. Принтеры в вашей Wi-Fi сети находятся автоматически. Если вашего нет в списке, добавьте его по IP-адресу и выберите модель.\n\n3. Печатайте из любого приложения: меню → Печать.</string>
-    <string name="open_print_settings">Открыть настройки печати</string>
-    <string name="add_printer">Добавить принтер</string>
-    <string name="add_printer_title">Добавить принтер</string>
-    <string name="field_name">Название (необязательно)</string>
-    <string name="field_host">IP-адрес или имя хоста</string>
-    <string name="field_port">Порт (raw / JetDirect)</string>
-    <string name="field_model">Модель для запасного Gutenprint (для IPP-принтеров необязательно)</string>
-    <string name="save">Сохранить</string>
-    <string name="test_connection">Проверить соединение</string>
-    <string name="remove">Удалить</string>
-    <string name="saved_printers">Сохранённые принтеры</string>
-    <string name="loading_models">Загрузка списка моделей…</string>
+    <string name="app_name">Print Driver</string>
+    <string name="service_label">Print Driver</string>
     <string name="err_no_driver">Модель принтера не выбрана. Откройте настройки принтера и выберите модель.</string>
-    <string name="err_bad_model">Выберите модель из списка.</string>
-    <string name="err_bad_host">Введите корректный адрес.</string>
-    <string name="err_bad_port">Введите порт от 1 до 65535.</string>
-    <string name="saved_ok">Сохранено</string>
-    <string name="reachable_yes">Принтер доступен</string>
-    <string name="reachable_no">Не удалось подключиться к принтеру</string>
     <string name="desc_select_model">Нажмите, чтобы выбрать модель принтера</string>
 </resources>

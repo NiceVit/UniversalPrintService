@@ -17,6 +17,9 @@ data class Paper(
 
 data class Res(val name: String, val text: String, val x: Int, val y: Int)
 
+/** A Gutenprint string option (MediaType, InkType, InputSlot, Quality): the values the driver offers and its default. */
+data class Opt(val values: List<Pair<String, String>>, val default: String?)
+
 data class Caps(
     val papers: List<Paper>,
     val resolutions: List<Res>,
@@ -27,6 +30,7 @@ data class Caps(
     val duplexLong: Boolean = false,   // "DuplexNoTumble"
     val duplexShort: Boolean = false,  // "DuplexTumble"
     val fullBleed: Boolean = false,    // borderless through the "FullBleed" parameter
+    val options: Map<String, Opt> = emptyMap(),
 )
 
 /** Initialisation of the native library and access to the driver catalogue. */
@@ -128,6 +132,8 @@ object Gutenprint {
         var fullBleed = false
         var defPaper: String? = null
         var defRes: String? = null
+        val optValues = LinkedHashMap<String, MutableList<Pair<String, String>>>()
+        val optDefault = HashMap<String, String>()
         for (line in NativeGutenprint.nativeDescribe(driver)) {
             val p = line.split('\t')
             try {
@@ -147,6 +153,8 @@ object Gutenprint {
                     "B" -> fullBleed = true
                     "DP" -> defPaper = p[1]
                     "DR" -> defRes = p[1]
+                    "O" -> optValues.getOrPut(p[1]) { ArrayList() }.add(p[2] to (p.getOrNull(3) ?: p[2]))
+                    "OD" -> optDefault[p[1]] = p[2]
                 }
             } catch (e: Exception) {
                 // skip malformed line
@@ -176,6 +184,7 @@ object Gutenprint {
         if (dp < 0) dp = 0
         var dr = goodRes.indexOfFirst { it.name == defRes }
         if (dr < 0) dr = goodRes.indices.minByOrNull { abs(goodRes[it].x - 360) } ?: 0
-        return Caps(goodPapers, goodRes, color, mono, dp, dr, duplexLong, duplexShort, fullBleed)
+        val options = optValues.mapValues { Opt(it.value, optDefault[it.key]) }
+        return Caps(goodPapers, goodRes, color, mono, dp, dr, duplexLong, duplexShort, fullBleed, options)
     }
 }
