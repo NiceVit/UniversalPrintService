@@ -356,29 +356,41 @@ Java_dev_universalprint_service_NativeGutenprint_nativePrintPage(JNIEnv* env, jc
         pi.w = x1 - x0;
         pi.h = y1 - y0;
 
-        stp_vars_t* pv = stp_vars_create_copy(job->vars);
-        stp_set_page_width(pv, job->pageW);
-        stp_set_page_height(pv, job->pageH);
-#if GP_ORIGIN_IS_IMAGEABLE_AREA
-        stp_set_left(pv, 0);
-        stp_set_top(pv, 0);
-#else
-        stp_set_left(pv, job->left);
-        stp_set_top(pv, job->top);
-#endif
-        stp_set_width(pv, job->right - job->left);
-        stp_set_height(pv, job->bottom - job->top);
+        // Gutenprint is not consistent about what left/top are measured from, so both conventions are tried:
+        // first the configured one, then the other (a verification error such as "Left margin must not be less
+        // than ..." makes the first attempt fail before anything is written for this page).
+        for (int attempt = 0; attempt < 2 && !ok; ++attempt) {
+            const bool fromImageable = (GP_ORIGIN_IS_IMAGEABLE_AREA != 0) == (attempt == 0);
+            stp_vars_t* pv = stp_vars_create_copy(job->vars);
+            stp_set_page_width(pv, job->pageW);
+            stp_set_page_height(pv, job->pageH);
+            if (fromImageable) {
+                stp_set_left(pv, 0);
+                stp_set_top(pv, 0);
+            } else {
+                stp_set_left(pv, job->left);
+                stp_set_top(pv, job->top);
+            }
+            stp_set_width(pv, job->right - job->left);
+            stp_set_height(pv, job->bottom - job->top);
 
-        if (!job->started) {
-            ok = stp_start_job(pv, &pi.base) != 0;
-            job->started = ok;
-        } else {
-            ok = true;
+            bool started = job->started;
+            bool good = true;
+            if (!started) {
+                good = stp_start_job(pv, &pi.base) != 0;
+                started = good;
+            }
+            stp_set_int_parameter(pv, "PageNumber", job->pages);
+            if (good) good = stp_print(pv, &pi.base) != 0;
+            if (started) job->started = true;
+            if (good) {
+                job->pages++;
+                ok = true;
+            } else {
+                LOGW("page attempt %d (origin %s) failed", attempt, fromImageable ? "imageable" : "paper");
+            }
+            stp_vars_destroy(pv);
         }
-        stp_set_int_parameter(pv, "PageNumber", job->pages);
-        if (ok) ok = stp_print(pv, &pi.base) != 0;
-        if (ok) job->pages++;
-        stp_vars_destroy(pv);
     } else {
         LOGE("empty printable area");
     }

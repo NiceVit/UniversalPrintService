@@ -146,6 +146,14 @@ class DriverApiService : Service() {
         private val cb: IPrintCallback,
         private val cancelled: ConcurrentHashMap<String, Boolean>,
     ) {
+        /** The last Gutenprint messages from this process's own log (readable without any permission). */
+        private fun gutenprintLog(): String = try {
+            val p = Runtime.getRuntime().exec(arrayOf("logcat", "-d", "-t", "40", "GutenprintJNI:W", "*:S"))
+            val lines = p.inputStream.bufferedReader().readLines().filter { it.contains("GutenprintJNI") }
+                .map { it.substringAfter("GutenprintJNI:").trim() }.takeLast(4)
+            if (lines.isEmpty()) "" else " (" + lines.joinToString("; ") + ")"
+        } catch (e: Throwable) { "" }
+
         private fun check() { if (cancelled.containsKey(r.jobId)) throw Cancelled() }
 
         private fun report(f: () -> Unit) { try { f() } catch (e: Exception) { } }
@@ -207,7 +215,7 @@ class DriverApiService : Service() {
                             if (pdf) drawPdf(renderer!!, index, sheet, target, dpi)
                             else drawImage(srcFile, sheet, target, dpi)
                             if (!NativeGutenprint.nativePrintPage(handle, sheet, false))
-                                throw IOException("Gutenprint failed to render page ${n + 1}")
+                                throw IOException("Gutenprint failed to render page ${n + 1}" + gutenprintLog())
                         } finally {
                             sheet.recycle()
                         }
