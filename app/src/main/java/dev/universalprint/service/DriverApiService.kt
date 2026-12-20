@@ -43,6 +43,7 @@ import kotlin.math.roundToInt
  */
 class DriverApiService : Service() {
     private val cancelled = ConcurrentHashMap<String, Boolean>()
+    private val handles = ConcurrentHashMap<String, Long>()  // native job of every running job (for cancel)
     private val executor = Executors.newSingleThreadExecutor()
 
     override fun onBind(intent: Intent?): IBinder = binder
@@ -123,7 +124,7 @@ class DriverApiService : Service() {
     }
 
     private val binder = object : IGutenprintPlugin.Stub() {
-        override fun getApiVersion(): Int = 4
+        override fun getApiVersion(): Int = 5
 
         override fun getGutenprintVersion(): String = "universalprint"
 
@@ -189,7 +190,7 @@ class DriverApiService : Service() {
             jobBegin()
             try {
                 executor.execute {
-                    try { Job(this@DriverApiService, request, cb, cancelled).run() } finally { jobEnd() }
+                    try { Job(this@DriverApiService, request, cb, cancelled, handles).run() } finally { jobEnd() }
                 }
             } catch (e: Exception) {
                 jobEnd()
@@ -201,7 +202,10 @@ class DriverApiService : Service() {
         }
 
         override fun cancel(jobId: String?) {
-            if (jobId != null) cancelled[jobId] = true
+            if (jobId == null) return
+            cancelled[jobId] = true
+            // the page that is printing right now is finished blank: the printer gets a proper end of page and ejects the sheet
+            handles[jobId]?.let { NativeGutenprint.nativeCancel(it) }
         }
     }
 
@@ -237,6 +241,7 @@ class DriverApiService : Service() {
         private val r: PrintRequest,
         private val cb: IPrintCallback,
         private val cancelled: ConcurrentHashMap<String, Boolean>,
+        private val handles: ConcurrentHashMap<String, Long>,
     ) {
         /** The last Gutenprint messages from this process's own log (readable without any permission). */
         private fun gutenprintLog(): String = try {
@@ -294,8 +299,13 @@ class DriverApiService : Service() {
                     "DuplexTumble" -> if (caps.duplexShort) "DuplexTumble" else ""
                     else -> ""
                 }
-                handle = NativeGutenprint.nativeBeginJob(r.driver, spool.absolutePath, paper.name, res.name, duplex, color, viaParam, extras.toTypedArray())
+                // one copy: printer data goes straight into the host's pipe while the page is processed (cancel can end the page
+                // blank and eject it); several copies need the whole job in a file first
+                val stream = max(1, r.copies) == 1
+                handle = NativeGutenprint.nativeBeginJob(r.driver, if (stream) "fd:${r.output.fd}" else spool.absolutePath, paper.name, res.name, duplex, color, viaParam, extras.toTypedArray())
                 if (handle == 0L) throw IOException("Gutenprint could not start the job" + gutenprintLog())
+                handles[id] = handle
+                if (cancelled.containsKey(id)) NativeGutenprint.nativeCancel(handle)
                 val pi = NativeGutenprint.nativePageInfo(handle)
                 val pageW = pi[0]; val pageH = pi[1]
 
@@ -345,7 +355,7 @@ class DriverApiService : Service() {
                 if (!ok) throw IOException("Gutenprint failed to finish the job")
 
                 var bytes = 0L
-                FileOutputStream(r.output.fileDescriptor).use { out ->
+                if (!stream) FileOutputStream(r.output.fileDescriptor).use { out ->
                     val buf = ByteArray(64 * 1024)
                     repeat(max(1, r.copies)) {
                         FileInputStream(spool).use { input ->
@@ -363,12 +373,20 @@ class DriverApiService : Service() {
                 val b = bytes; val p = pages
                 report { cb.onFinished(id, b, p) }
             } catch (e: Cancelled) {
+                // finish the job properly (end of page / end of job commands) so the printer ejects the sheet
+                if (handle != 0L) {
+                    handles.remove(id)
+                    val h = handle
+                    handle = 0L
+                    try { NativeGutenprint.nativeEndJob(h) } catch (x: Throwable) { }
+                }
                 report { cb.onError(id, 2, "Cancelled") }
             } catch (e: OutOfMemoryError) {
                 report { cb.onError(id, 1, "Out of memory while rendering the page") }
             } catch (e: Throwable) {
                 report { cb.onError(id, 1, e.message ?: e.javaClass.simpleName) }
             } finally {
+                handles.remove(id)
                 if (handle != 0L) NativeGutenprint.nativeAbortJob(handle)
                 try { r.input.close() } catch (e: IOException) { }
                 try { r.output.close() } catch (e: IOException) { }

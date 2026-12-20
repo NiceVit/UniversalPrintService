@@ -10,6 +10,9 @@
 #include <gutenprint/gutenprint.h>
 
 #include <algorithm>
+#include <atomic>
+#include <set>
+#include <unistd.h>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -34,9 +37,12 @@
 namespace {
 
 std::mutex g_lock;  // Gutenprint keeps global state; serialise all calls.
+std::mutex g_reg;   // guards g_live; never held together with g_lock for long, so cancel() works while a page is printing
 bool g_inited = false;
+std::set<void*> g_live;  // jobs that exist right now (a cancel for a job that is already gone is ignored)
 
 struct Job {
+    std::atomic<bool> cancelled{false};  // set from another thread: the rest of the page is printed blank and the page ends properly
     stp_vars_t* vars = nullptr;
     FILE* out = nullptr;
     bool started = false;
@@ -160,6 +166,7 @@ struct PageImage {
     const uint8_t* pixels = nullptr;
     uint32_t stride = 0;
     int srcH = 0;
+    const std::atomic<bool>* cancel = nullptr;  // when set, the remaining rows are white
     bool rotate = false;           // bitmap is rotated 90 deg clockwise to obtain the page
     int cropX = 0, cropY = 0;      // crop rectangle in page space (pixels)
     int w = 1, h = 1;
@@ -176,7 +183,7 @@ stp_image_status_t img_get_row(stp_image_t* image, unsigned char* data, size_t l
     auto* pi = static_cast<PageImage*>(image->rep);
     if (row < 0 || row >= pi->h) return STP_IMAGE_STATUS_ABORT;
     const int maxPx = static_cast<int>(std::min<size_t>(limit / 3, static_cast<size_t>(pi->w)));
-    if (!pi->pixels) {
+    if (!pi->pixels || (pi->cancel && pi->cancel->load(std::memory_order_relaxed))) {
         std::memset(data, 255, static_cast<size_t>(maxPx) * 3);
         return STP_IMAGE_STATUS_OK;
     }
@@ -333,7 +340,18 @@ Java_dev_universalprint_service_NativeGutenprint_nativeBeginJob(JNIEnv* env, jcl
         LOGE("unknown driver %s", drv.get());
         return 0;
     }
-    FILE* f = std::fopen(out.get(), "wb");
+    // "fd:N" - write straight into descriptor N (a pipe to the host app): the printer is fed while the page is still being
+    // processed, so a cancel can finish the page with blank rows and the printer ejects the sheet properly.
+    FILE* f = nullptr;
+    if (std::strncmp(out.get(), "fd:", 3) == 0) {
+        const int fd = dup(std::atoi(out.get() + 3));
+        if (fd >= 0) {
+            f = fdopen(fd, "wb");
+            if (!f) close(fd);
+        }
+    } else {
+        f = std::fopen(out.get(), "wb");
+    }
     if (!f) {
         LOGE("cannot open %s", out.get());
         stp_vars_destroy(v);
@@ -376,7 +394,19 @@ Java_dev_universalprint_service_NativeGutenprint_nativeBeginJob(JNIEnv* env, jcl
         delete job;
         return 0;
     }
+    {
+        std::lock_guard<std::mutex> r(g_reg);
+        g_live.insert(job);
+    }
     return reinterpret_cast<jlong>(job);
+}
+
+// Cancel from any thread, without g_lock (a page may be printing under it): the rest of the current page goes out blank.
+JNIEXPORT void JNICALL
+Java_dev_universalprint_service_NativeGutenprint_nativeCancel(JNIEnv*, jclass, jlong handle) {
+    std::lock_guard<std::mutex> r(g_reg);
+    void* key = reinterpret_cast<void*>(handle);
+    if (g_live.count(key)) static_cast<Job*>(key)->cancelled.store(true);
 }
 
 JNIEXPORT jfloatArray JNICALL
@@ -423,6 +453,7 @@ Java_dev_universalprint_service_NativeGutenprint_nativePrintPage(JNIEnv* env, jc
     if (x1 > x0 && y1 > y0) {
         PageImage pi;
         init_image(pi);
+        pi.cancel = &job->cancelled;
         pi.pixels = static_cast<const uint8_t*>(pixels);
         pi.stride = info.stride;
         pi.srcH = static_cast<int>(info.height);
@@ -488,6 +519,10 @@ Java_dev_universalprint_service_NativeGutenprint_nativeEndJob(JNIEnv*, jclass, j
     std::fflush(job->out);
     if (std::fclose(job->out) != 0) ok = false;
     stp_vars_destroy(job->vars);
+    {
+        std::lock_guard<std::mutex> r(g_reg);
+        g_live.erase(job);
+    }
     delete job;
     return ok ? JNI_TRUE : JNI_FALSE;
 }
@@ -499,6 +534,10 @@ Java_dev_universalprint_service_NativeGutenprint_nativeAbortJob(JNIEnv*, jclass,
     if (!job) return;
     if (job->out) std::fclose(job->out);
     if (job->vars) stp_vars_destroy(job->vars);
+    {
+        std::lock_guard<std::mutex> r(g_reg);
+        g_live.erase(job);
+    }
     delete job;
 }
 

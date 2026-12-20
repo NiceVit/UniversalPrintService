@@ -27,7 +27,7 @@ object NativeGutenprint {
      */
     @JvmStatic external fun nativeDescribe(driver: String): Array<String>
 
-    /** Starts a job writing printer-ready data to [outPath]. Returns 0 on failure. An empty [resolution] means the driver default. */
+    /** Starts a job writing printer-ready data to [outPath] (a file path, or "fd:N" to write straight into descriptor N). Returns 0 on failure. An empty [resolution] means the driver default. */
     @JvmStatic external fun nativeBeginJob(
         driver: String, outPath: String, pageSize: String, resolution: String, duplex: String, color: Boolean,
         fullBleed: Boolean,
@@ -40,6 +40,9 @@ object NativeGutenprint {
 
     /** [bitmap] must be ARGB_8888 and cover the whole page; if [rotate] it is rotated 90° clockwise. */
     @JvmStatic external fun nativePrintPage(handle: Long, bitmap: Bitmap, rotate: Boolean): Boolean
+
+    /** Callable from any thread while a page is printing: the rest of the page is printed blank and the page ends properly. */
+    @JvmStatic external fun nativeCancel(handle: Long)
 
     @JvmStatic external fun nativeEndJob(handle: Long): Boolean
 
