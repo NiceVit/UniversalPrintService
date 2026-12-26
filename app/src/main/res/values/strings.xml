@@ -14,5 +14,5 @@
     <string name="saved">Printer saved</string>
     <string name="privacy">Privacy policy</string>
     <string name="license">License (GPLv3)</string>
-    <string name="source">Source code: [ADD LINK]</string>
+    <string name="source">Source code: https://github.com/NiceVit/UniversalPrintService</string>
 </resources>

@@ -14,5 +14,5 @@
     <string name="saved">Принтер сохранён</string>
     <string name="privacy">Политика конфиденциальности</string>
     <string name="license">Лицензия (GPLv3)</string>
-    <string name="source">Исходный код: [УКАЖИТЕ ССЫЛКУ]</string>
+    <string name="source">Исходный код: https://github.com/NiceVit/UniversalPrintService</string>
 </resources>
