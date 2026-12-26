@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Print Driver</string>
-    <string name="service_label">Print Driver</string>
+    <string name="app_name">Драйвер печати</string>
+    <string name="service_label">Драйвер печати</string>
     <string name="err_no_driver">Printer model is not selected. Open the printer settings and choose a model.</string>
     <string name="desc_select_model">Tap to choose the printer model</string>
     <string name="info_help">Print driver for NicePrint. Wi-Fi: keep the phone and the printer on one network. USB: connect with an OTG cable. Then choose the printer and print.</string>

@@ -16,7 +16,7 @@ import android.widget.TextView
 import android.widget.Toast
 import java.util.concurrent.Executors
 
-/** Single screen without a launcher icon: help, manual printer setup, privacy policy and license. */
+/** Single screen: help, manual printer setup, privacy policy and license. */
 class InfoActivity : Activity() {
     private val worker = Executors.newSingleThreadExecutor()
     private var models: List<Model> = emptyList()
