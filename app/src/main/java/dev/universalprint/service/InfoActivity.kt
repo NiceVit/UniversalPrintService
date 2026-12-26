@@ -1,11 +1,15 @@
 package dev.universalprint.service
 
 import android.app.Activity
+import android.os.Build
 import android.os.Bundle
 import android.text.Editable
 import android.text.TextWatcher
+import android.view.View
+import android.view.WindowInsetsController
 import android.widget.Button
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -92,10 +96,21 @@ class InfoActivity : Activity() {
         document(R.string.license, "LICENSE.txt")
         text(getString(R.string.source))
 
-        setContentView(ScrollView(this).apply {
+        // The frame takes the system bar insets, so scrolled text never goes under the status bar.
+        val scroll = ScrollView(this).apply { addView(root) }
+        setContentView(FrameLayout(this).apply {
             fitsSystemWindows = true
-            addView(root)
+            addView(scroll)
         })
+        // dark status and navigation bar icons on the light background
+        if (Build.VERSION.SDK_INT >= 30) {
+            val light = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
+                WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+            window.insetsController?.setSystemBarsAppearance(light, light)
+        } else {
+            @Suppress("DEPRECATION")
+            window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+        }
 
         // the native model catalogue is slow to load on first use
         worker.execute {
