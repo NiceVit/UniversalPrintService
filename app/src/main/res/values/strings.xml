@@ -4,4 +4,15 @@
     <string name="service_label">Print Driver</string>
     <string name="err_no_driver">Printer model is not selected. Open the printer settings and choose a model.</string>
     <string name="desc_select_model">Tap to choose the printer model</string>
+    <string name="info_help">Print driver for NicePrint. Wi-Fi: keep the phone and the printer on one network. USB: connect with an OTG cable. Then choose the printer and print.</string>
+    <string name="info_add">Add a network printer (system printing)</string>
+    <string name="hint_ip">Printer IP address</string>
+    <string name="hint_model">Model, e.g. Canon G3000</string>
+    <string name="loading">Loading models…</string>
+    <string name="found">Models found: %1$d. Type a name and tap a model to save.</string>
+    <string name="load_failed">Could not load the model list</string>
+    <string name="saved">Printer saved</string>
+    <string name="privacy">Privacy policy</string>
+    <string name="license">License (GPLv3)</string>
+    <string name="source">Source code: [ADD LINK]</string>
 </resources>

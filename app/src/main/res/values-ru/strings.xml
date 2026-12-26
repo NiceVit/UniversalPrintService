@@ -1,7 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Print Driver</string>
-    <string name="service_label">Print Driver</string>
+    <string name="app_name">Драйвер печати</string>
+    <string name="service_label">Драйвер печати</string>
     <string name="err_no_driver">Модель принтера не выбрана. Откройте настройки принтера и выберите модель.</string>
     <string name="desc_select_model">Нажмите, чтобы выбрать модель принтера</string>
+    <string name="info_help">Драйвер печати для NicePrint. Wi-Fi: телефон и принтер должны быть в одной сети. USB: подключите кабель через OTG. Затем выберите принтер и печатайте.</string>
+    <string name="info_add">Добавить сетевой принтер (системная печать)</string>
+    <string name="hint_ip">IP-адрес принтера</string>
+    <string name="hint_model">Модель, например Canon G3000</string>
+    <string name="loading">Загрузка моделей…</string>
+    <string name="found">Найдено моделей: %1$d. Введите название и нажмите на модель, чтобы сохранить.</string>
+    <string name="load_failed">Не удалось загрузить список моделей</string>
+    <string name="saved">Принтер сохранён</string>
+    <string name="privacy">Политика конфиденциальности</string>
+    <string name="license">Лицензия (GPLv3)</string>
+    <string name="source">Исходный код: [УКАЖИТЕ ССЫЛКУ]</string>
 </resources>

@@ -26,7 +26,7 @@ android {
 
     defaultConfig {
         applicationId = "dev.universalprint.service"
-        minSdk = 24
+        minSdk = 26
         targetSdk = 36
         versionCode = cfg("VERSION_CODE")?.toIntOrNull() ?: 1
         versionName = cfg("VERSION_NAME") ?: "1.0.0"
